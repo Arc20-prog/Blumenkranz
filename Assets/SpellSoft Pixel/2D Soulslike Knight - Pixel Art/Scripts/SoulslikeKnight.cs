@@ -51,6 +51,7 @@ public class SoulslikeKnight : MonoBehaviour
     private bool canContinueAttackCombo;
     private bool isAttackingMove;
     private int currentAttackAnim;
+    private float attackEndTime;
 
     // Can receive input
     private bool canReceiveInput;
@@ -64,10 +65,16 @@ public class SoulslikeKnight : MonoBehaviour
         isDead = false;
         canContinueAttackCombo = false;
         currentAttackAnim = 0;
+        ResolveRunAttackStateName();
     }
 
     private void Update()
     {
+        if (isAttackingMove && Time.time >= attackEndTime)
+        {
+            ReEnableInput();
+        }
+
         GetMoveInput();
         GetJumpInput();
         GetRollInput();
@@ -77,6 +84,26 @@ public class SoulslikeKnight : MonoBehaviour
         GetAttackInput();
         GetHealInput();
         FlipSprite();
+    }
+
+    private void ResolveRunAttackStateName()
+    {
+        string[] candidates =
+        {
+            "RunAttack",
+            "SoulslikeKnight_RunAttack",
+            "RunAttackAnimate",
+            "runattackAnimate"
+        };
+
+        for (int i = 0; i < candidates.Length; i++)
+        {
+            if (animator.HasState(0, Animator.StringToHash(candidates[i])))
+            {
+                runAttackAnim = candidates[i];
+                return;
+            }
+        }
     }
 
     private void FixedUpdate()
@@ -94,20 +121,21 @@ public class SoulslikeKnight : MonoBehaviour
             return;
         }
 
-        float moveForce = Input.GetAxis("Horizontal");
+        float moveForce = Input.GetAxisRaw("Horizontal");
+        bool holdLeft = Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.LeftArrow) || moveForce < -0.1f;
+        bool holdRight = Input.GetKey(KeyCode.D) || Input.GetKey(KeyCode.RightArrow) || moveForce > 0.1f;
 
-        if (moveForce < 0)
+        if (holdLeft && !holdRight)
         {
             isRunningLeft = true;
             isRunningRight = false;
         }
-        else if (moveForce > 0)
+        else if (holdRight && !holdLeft)
         {
             isRunningRight = true;
             isRunningLeft = false;
         }
-
-        if (!Input.GetKey(KeyCode.A) && !Input.GetKey(KeyCode.D))
+        else
         {
             StopMovement();
         }
@@ -185,7 +213,9 @@ public class SoulslikeKnight : MonoBehaviour
         {
             if (Input.GetKeyDown(KeyCode.P))
             {
-                isAttackingMove = (isRunningLeft || isRunningRight) && isGrounded && !isJumping;
+                // Moving attack: holding left/right while attacking. Don't require grounded —
+                // ground check can flicker and force a standing Attack1 by mistake.
+                isAttackingMove = (isRunningLeft || isRunningRight) && !isJumping;
                 Attack();
             }
         }
@@ -340,30 +370,38 @@ public class SoulslikeKnight : MonoBehaviour
             {
                 StopMovement();
             }
+            else
+            {
+                // Keep current facing velocity into the run-attack.
+                attackEndTime = Time.time + 0.7f;
+            }
 
             currentAttackAnim = 0;
             DisableCanContinueAttackCombo();
-            animator.Play(isAttackingMove ? runAttackAnim : attack1Anim);
+            string clip = isAttackingMove ? runAttackAnim : attack1Anim;
+            animator.Play(clip, 0, 0f);
             currentAttackAnim++;
         }
         else
         {
+            // Combo follow-ups use standing attacks.
+            isAttackingMove = false;
             if (currentAttackAnim == 0)
             {
                 DisableCanContinueAttackCombo();
-                animator.Play(attack1Anim);
+                animator.Play(attack1Anim, 0, 0f);
                 currentAttackAnim++;
             }
             else if (currentAttackAnim == 1)
             {
                 DisableCanContinueAttackCombo();
-                animator.Play(attack2Anim);
+                animator.Play(attack2Anim, 0, 0f);
                 currentAttackAnim++;
             }
             else if (currentAttackAnim == 2)
             {
                 DisableCanContinueAttackCombo();
-                animator.Play(attack3Anim);
+                animator.Play(attack3Anim, 0, 0f);
                 currentAttackAnim = 0;
             }
         }
