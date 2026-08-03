@@ -373,7 +373,7 @@ public class SoulslikeKnight : MonoBehaviour
             else
             {
                 // Keep current facing velocity into the run-attack.
-                attackEndTime = Time.time + 0.7f;
+                attackEndTime = Time.time + 0.55f;
             }
 
             currentAttackAnim = 0;
