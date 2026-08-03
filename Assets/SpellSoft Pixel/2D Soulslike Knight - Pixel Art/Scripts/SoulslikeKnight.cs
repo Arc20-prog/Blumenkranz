@@ -26,6 +26,7 @@ public class SoulslikeKnight : MonoBehaviour
     private string attack1Anim = "Attack1";
     private string attack2Anim = "Attack2";
     private string attack3Anim = "Attack3";
+    private string runAttackAnim = "RunAttack";
     private string healAnim = "Heal";
 
     // Movement variables
@@ -48,6 +49,7 @@ public class SoulslikeKnight : MonoBehaviour
     private bool isHoldingBlock;
     private bool isDead;
     private bool canContinueAttackCombo;
+    private bool isAttackingMove;
     private int currentAttackAnim;
 
     // Can receive input
@@ -86,25 +88,28 @@ public class SoulslikeKnight : MonoBehaviour
     #region INPUTS
     private void GetMoveInput()
     {
-        if (canReceiveInput)
+        // Allow steering during run-attack; standing attack still locks movement.
+        if (!canReceiveInput && !isAttackingMove)
         {
-            float moveForce = (Input.GetAxis("Horizontal"));
+            return;
+        }
 
-            if (moveForce < 0)
-            {
-                isRunningLeft = true;
-                isRunningRight = false;
-            }
-            else if (moveForce > 0)
-            {
-                isRunningRight = true;
-                isRunningLeft = false;
-            }
+        float moveForce = Input.GetAxis("Horizontal");
 
-            if (!Input.GetKey(KeyCode.A) && !Input.GetKey(KeyCode.D))
-            {
-                StopMovement();
-            }
+        if (moveForce < 0)
+        {
+            isRunningLeft = true;
+            isRunningRight = false;
+        }
+        else if (moveForce > 0)
+        {
+            isRunningRight = true;
+            isRunningLeft = false;
+        }
+
+        if (!Input.GetKey(KeyCode.A) && !Input.GetKey(KeyCode.D))
+        {
+            StopMovement();
         }
     }
     private void GetJumpInput()
@@ -180,15 +185,13 @@ public class SoulslikeKnight : MonoBehaviour
         {
             if (Input.GetKeyDown(KeyCode.P))
             {
+                isAttackingMove = (isRunningLeft || isRunningRight) && isGrounded && !isJumping;
                 Attack();
             }
         }
-        else
+        else if (Input.GetKeyDown(KeyCode.P) && canContinueAttackCombo)
         {
-            if (Input.GetKeyDown(KeyCode.P) && canContinueAttackCombo)
-            {
-                Attack();
-            }
+            Attack();
         }
     }
     private void GetHealInput()
@@ -205,6 +208,7 @@ public class SoulslikeKnight : MonoBehaviour
     private void ReEnableInput()
     {
         canReceiveInput = true;
+        isAttackingMove = false;
     }
     #endregion
 
@@ -332,10 +336,14 @@ public class SoulslikeKnight : MonoBehaviour
         if (!canContinueAttackCombo)
         {
             canReceiveInput = false;
-            StopMovement();
+            if (!isAttackingMove)
+            {
+                StopMovement();
+            }
+
             currentAttackAnim = 0;
             DisableCanContinueAttackCombo();
-            animator.Play(attack1Anim);
+            animator.Play(isAttackingMove ? runAttackAnim : attack1Anim);
             currentAttackAnim++;
         }
         else
@@ -389,12 +397,13 @@ public class SoulslikeKnight : MonoBehaviour
         Vector3 scale = transform.localScale;
         float absX = Mathf.Abs(scale.x);
 
-        if (rb2D.velocity.x < 0)
+        // Face based on input so wall collision / attack velocity won't flip the sprite.
+        if (isRunningLeft)
         {
             scale.x = -absX;
             transform.localScale = scale;
         }
-        else if (rb2D.velocity.x > 0)
+        else if (isRunningRight)
         {
             scale.x = absX;
             transform.localScale = scale;
