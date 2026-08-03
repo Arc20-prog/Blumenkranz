@@ -2,12 +2,11 @@
  * Author: Dimitrios Gkaltsidis
  * Date: 3 Sept 2023
  * Disclaimer: This code is not fully optimized. For production-level 2D character functionality, consider crafting your own.
- * Note: The speed of each animation has been modified inside the animator called 'Soulslike Knight'.
- * Version: 1.0.0
+ * Note: Simplified for side-scrolling platformer (move / jump / roll).
+ * Version: 1.1.0
  */
 
 using System.Collections;
-using System.Collections.Generic;
 using UnityEngine;
 
 public class SoulslikeKnight : MonoBehaviour
@@ -15,205 +14,239 @@ public class SoulslikeKnight : MonoBehaviour
     private Rigidbody2D rb2D;
     private Animator animator;
 
-    // Animation names for animator
     private string idleAnim = "Idle";
     private string runAnim = "Run";
     private string jumpAnim = "Jump";
     private string rollAnim = "Roll";
     private string hurtAnim = "Hurt";
-    private string blockAnim = "Block";
     private string deathAnim = "Death";
-    private string attack1Anim = "Attack1";
-    private string attack2Anim = "Attack2";
-    private string attack3Anim = "Attack3";
-    private string healAnim = "Heal";
 
-    // Movement variables
     [SerializeField] float moveSpeed = 2f;
     private bool isRunningLeft;
     private bool isRunningRight;
 
-    // Jumping variables
     [SerializeField] float jumpForce = 2.5f;
+    [SerializeField] float wallJumpForceX = 3f;
+    [SerializeField] float wallJumpForceY = 2.5f;
+    [SerializeField] float wallCheckDistance = 0.08f;
+    [SerializeField] float wallJumpControlLock = 0.12f;
     [SerializeField] LayerMask groundLayer;
     [SerializeField] Transform groundCheckTransform;
     [SerializeField] float groundCheckRadius = 0.2f;
 
-    // Rolling variables
     [SerializeField] float rollForce = 5f;
+    [SerializeField] float respawnDelay = 1f;
 
-    // Other variables
     private bool isGrounded;
     private bool isJumping;
-    private bool isHoldingBlock;
+    private bool isTouchingLeftWall;
+    private bool isTouchingRightWall;
+    // 0 = unused, -1 = left wall already used, 1 = right wall already used
+    private int wallJumpSideUsed;
+    private float wallJumpControlLockUntil;
     private bool isDead;
-    private bool canContinueAttackCombo;
-    private int currentAttackAnim;
+    private bool isRolling;
+    private float inputUnlockTime = float.PositiveInfinity;
 
-    // Can receive input
     private bool canReceiveInput;
+    private Collider2D bodyCollider;
+    private float preservedAirVelocityY;
 
     private void Start()
     {
         rb2D = GetComponent<Rigidbody2D>();
         animator = GetComponent<Animator>();
+        bodyCollider = GetComponent<Collider2D>();
         canReceiveInput = true;
-        isHoldingBlock = false;
         isDead = false;
-        canContinueAttackCombo = false;
-        currentAttackAnim = 0;
+        isRolling = false;
+        inputUnlockTime = float.PositiveInfinity;
+        wallJumpSideUsed = 0;
+        wallJumpControlLockUntil = 0f;
+
+        // No wall friction so jumping while scraping a wall keeps upward speed.
+        PhysicsMaterial2D noFriction = new PhysicsMaterial2D("RuntimeNoFriction")
+        {
+            friction = 0f,
+            bounciness = 0f
+        };
+        if (bodyCollider != null)
+        {
+            bodyCollider.sharedMaterial = noFriction;
+        }
+        rb2D.sharedMaterial = noFriction;
+        rb2D.collisionDetectionMode = CollisionDetectionMode2D.Continuous;
+
+        EnsureCheckpointManager();
+        if (CheckpointManager.Instance != null)
+        {
+            CheckpointManager.Instance.SetRespawnPosition(transform.position);
+        }
+    }
+
+    private static void EnsureCheckpointManager()
+    {
+        if (CheckpointManager.Instance != null)
+        {
+            return;
+        }
+
+        CheckpointManager existing = FindObjectOfType<CheckpointManager>();
+        if (existing != null)
+        {
+            return;
+        }
+
+        GameObject go = new GameObject("CheckpointManager");
+        go.AddComponent<CheckpointManager>();
     }
 
     private void Update()
     {
+        if (!canReceiveInput && !isDead && Time.time >= inputUnlockTime)
+        {
+            ReEnableInput();
+        }
+
         GetMoveInput();
         GetJumpInput();
         GetRollInput();
         GetGetHitInput();
-        GetHoldBlockInput();
         GetDeadInput();
-        GetAttackInput();
-        GetHealInput();
         FlipSprite();
     }
 
     private void FixedUpdate()
     {
-        Run();
         CheckIfGrounded();
+        CheckWalls();
+        Run();
+        PreserveJumpVelocityAgainstWalls();
     }
 
     #region INPUTS
     private void GetMoveInput()
     {
-        if (canReceiveInput)
+        if (!canReceiveInput)
         {
-            float moveForce = (Input.GetAxis("Horizontal"));
+            return;
+        }
 
-            if (moveForce < 0)
-            {
-                isRunningLeft = true;
-                isRunningRight = false;
-            }
-            else if (moveForce > 0)
-            {
-                isRunningRight = true;
-                isRunningLeft = false;
-            }
+        float moveForce = Input.GetAxis("Horizontal");
 
-            if (!Input.GetKey(KeyCode.A) && !Input.GetKey(KeyCode.D))
-            {
-                StopMovement();
-            }
+        if (moveForce < 0)
+        {
+            isRunningLeft = true;
+            isRunningRight = false;
+        }
+        else if (moveForce > 0)
+        {
+            isRunningRight = true;
+            isRunningLeft = false;
+        }
+
+        if (!Input.GetKey(KeyCode.A) && !Input.GetKey(KeyCode.D))
+        {
+            StopMovement();
         }
     }
+
     private void GetJumpInput()
     {
-        if (canReceiveInput)
+        // Jump can cancel an active roll even while other input is locked.
+        if (!canReceiveInput && !isRolling)
         {
-            if (Input.GetKeyDown(KeyCode.Space))
-            {
-                if (isGrounded && !isJumping)
-                {
-                    Jump();
-                }
-            }
+            return;
+        }
+
+        if (!Input.GetKeyDown(KeyCode.Space))
+        {
+            return;
+        }
+
+        if (isGrounded)
+        {
+            Jump();
+            return;
+        }
+
+        // One jump per wall side. Opposite wall is still allowed (for climbing).
+        if (isTouchingLeftWall && wallJumpSideUsed != -1)
+        {
+            WallJump(1);
+        }
+        else if (isTouchingRightWall && wallJumpSideUsed != 1)
+        {
+            WallJump(-1);
         }
     }
+
     private void GetRollInput()
     {
-        if (canReceiveInput)
+        if (!canReceiveInput)
         {
-            if (Input.GetKeyDown(KeyCode.E))
-            {
-                Roll();
-            }
+            return;
+        }
+
+        if (Input.GetKeyDown(KeyCode.E))
+        {
+            Roll();
         }
     }
+
     private void GetGetHitInput()
     {
-        if (canReceiveInput)
+        if (!canReceiveInput)
         {
-            if (Input.GetKeyDown(KeyCode.T))
-            {
-                GetHit();
-            }
+            return;
+        }
+
+        if (Input.GetKeyDown(KeyCode.T))
+        {
+            GetHit();
         }
     }
-    private void GetHoldBlockInput()
-    {
-        if (canReceiveInput)
-        {
-            if (Input.GetKeyDown(KeyCode.Q))
-            {
-                HoldBlock();
-            }
-        }
-        else
-        {
-            if (isHoldingBlock && Input.GetKeyUp(KeyCode.Q))
-            {
-                EndBlocking();
-            }
-        }
-    }
+
     private void GetDeadInput()
     {
-        if (canReceiveInput)
+        if (canReceiveInput && Input.GetKeyDown(KeyCode.Y))
         {
-            if (Input.GetKeyDown(KeyCode.Y))
-            {
-                Die();
-            }
+            Die();
         }
-        else if (!canReceiveInput && isDead)
+        else if (!canReceiveInput && isDead && Input.GetKeyDown(KeyCode.Y))
         {
-            if (Input.GetKeyDown(KeyCode.Y))
-            {
-                ResetDeath();
-            }
-        }
-    }
-    private void GetAttackInput()
-    {
-        if (canReceiveInput)
-        {
-            if (Input.GetKeyDown(KeyCode.P))
-            {
-                Attack();
-            }
-        }
-        else
-        {
-            if (Input.GetKeyDown(KeyCode.P) && canContinueAttackCombo)
-            {
-                Attack();
-            }
-        }
-    }
-    private void GetHealInput()
-    {
-        if (canReceiveInput)
-        {
-            if (Input.GetKeyDown(KeyCode.O))
-            {
-                Heal();
-            }
+            ResetDeath();
         }
     }
 
     private void ReEnableInput()
     {
         canReceiveInput = true;
+        isRolling = false;
+        inputUnlockTime = float.PositiveInfinity;
     }
     #endregion
 
     #region IDLE & RUN LOGIC
     private void Run()
     {
+        // Keep wall-jump push for a short time so move input cannot cancel it immediately.
+        if (Time.time < wallJumpControlLockUntil)
+        {
+            return;
+        }
+
+        // Preserve roll momentum until jump cancel or roll end.
+        if (isRolling)
+        {
+            return;
+        }
+
         if (isRunningLeft)
         {
-            rb2D.velocity = new Vector2(-moveSpeed, rb2D.velocity.y);
+            // Don't keep pushing into a wall while airborne — that kills upward velocity.
+            float xSpeed = (!isGrounded && isTouchingLeftWall) ? 0f : -moveSpeed;
+            rb2D.velocity = new Vector2(xSpeed, rb2D.velocity.y);
             if (canReceiveInput && !isJumping)
             {
                 animator.Play(runAnim);
@@ -221,17 +254,40 @@ public class SoulslikeKnight : MonoBehaviour
         }
         else if (isRunningRight)
         {
-            rb2D.velocity = new Vector2(moveSpeed, rb2D.velocity.y);
+            float xSpeed = (!isGrounded && isTouchingRightWall) ? 0f : moveSpeed;
+            rb2D.velocity = new Vector2(xSpeed, rb2D.velocity.y);
             if (canReceiveInput && !isJumping)
             {
                 animator.Play(runAnim);
             }
         }
-        else if (!isRunningLeft && !isRunningRight && canReceiveInput && !isJumping)
+        else if (canReceiveInput && !isJumping)
         {
             animator.Play(idleAnim);
         }
     }
+
+    private void PreserveJumpVelocityAgainstWalls()
+    {
+        if (isGrounded || isDead)
+        {
+            preservedAirVelocityY = rb2D.velocity.y;
+            return;
+        }
+
+        bool scrapingWall = isTouchingLeftWall || isTouchingRightWall;
+        float gravityStep = Physics2D.gravity.y * rb2D.gravityScale * Time.fixedDeltaTime;
+        float expectedY = preservedAirVelocityY + gravityStep;
+
+        // Only fight sudden wall clamps, not normal gravity.
+        if (scrapingWall && preservedAirVelocityY > 0f && rb2D.velocity.y < expectedY - 0.05f)
+        {
+            rb2D.velocity = new Vector2(rb2D.velocity.x, expectedY);
+        }
+
+        preservedAirVelocityY = rb2D.velocity.y;
+    }
+
     private void StopMovement()
     {
         if (isRunningLeft || isRunningRight)
@@ -247,43 +303,185 @@ public class SoulslikeKnight : MonoBehaviour
     #region JUMPING LOGIC
     private void Jump()
     {
+        CancelRollForJump();
+
         isJumping = true;
+        wallJumpSideUsed = 0;
+        // Keep current horizontal speed (including roll momentum) for a smoother cancel.
         rb2D.velocity = new Vector2(rb2D.velocity.x, jumpForce);
+        preservedAirVelocityY = jumpForce;
         animator.Play(jumpAnim);
+        CancelInvoke(nameof(EndJump));
         InvokeRepeating(nameof(EndJump), 0.1f, 0.1f);
     }
+
+    private void WallJump(int pushDirection)
+    {
+        CancelRollForJump();
+
+        // pushDirection: 1 = off left wall to the right, -1 = off right wall to the left
+        wallJumpSideUsed = -pushDirection;
+        isJumping = true;
+        isTouchingLeftWall = false;
+        isTouchingRightWall = false;
+        wallJumpControlLockUntil = Time.time + wallJumpControlLock;
+
+        rb2D.velocity = new Vector2(pushDirection * wallJumpForceX, wallJumpForceY);
+        preservedAirVelocityY = wallJumpForceY;
+        animator.Play(jumpAnim);
+
+        Vector3 scale = transform.localScale;
+        float absX = Mathf.Abs(scale.x);
+        scale.x = absX * pushDirection;
+        transform.localScale = scale;
+
+        isRunningRight = pushDirection > 0;
+        isRunningLeft = pushDirection < 0;
+
+        CancelInvoke(nameof(EndJump));
+        InvokeRepeating(nameof(EndJump), 0.1f, 0.1f);
+    }
+
     private void EndJump()
     {
         if (isGrounded)
         {
             isJumping = false;
+            wallJumpSideUsed = 0;
             CancelInvoke(nameof(EndJump));
         }
     }
+
     private void CheckIfGrounded()
     {
-        Transform checkPoint = groundCheckTransform != null ? groundCheckTransform : transform;
-        Collider2D[] hits = Physics2D.OverlapCircleAll(checkPoint.position, groundCheckRadius, groundLayer);
+        if (bodyCollider == null)
+        {
+            bodyCollider = GetComponent<Collider2D>();
+            if (bodyCollider == null)
+            {
+                isGrounded = false;
+                return;
+            }
+        }
 
+        Bounds bounds = bodyCollider.bounds;
+
+        // Wide foot box: even a small edge contact under either foot counts as grounded.
+        float footWidth = Mathf.Max(bounds.size.x * 0.95f, 0.08f);
+        Vector2 boxSize = new Vector2(footWidth, 0.06f);
+        Vector2 origin = new Vector2(bounds.center.x, bounds.min.y + boxSize.y * 0.5f);
+        float distance = Mathf.Max(groundCheckRadius * 0.35f, 0.08f);
+
+        RaycastHit2D[] hits = Physics2D.BoxCastAll(origin, boxSize, 0f, Vector2.down, distance, groundLayer);
+
+        bool wasGrounded = isGrounded;
         isGrounded = false;
         for (int i = 0; i < hits.Length; i++)
         {
-            if (hits[i] != null && hits[i].gameObject != gameObject)
+            Collider2D hit = hits[i].collider;
+            if (hit == null || hit.gameObject == gameObject || hit == bodyCollider)
             {
-                isGrounded = true;
-                break;
+                continue;
             }
+
+            // Ignore walls; accept any mostly-upward surface, including platform edges.
+            if (hits[i].normal.y < 0.1f)
+            {
+                continue;
+            }
+
+            isGrounded = true;
+            break;
         }
+
+        if (isGrounded && !wasGrounded)
+        {
+            wallJumpSideUsed = 0;
+        }
+    }
+
+    private void CheckWalls()
+    {
+        isTouchingLeftWall = false;
+        isTouchingRightWall = false;
+
+        if (isGrounded || bodyCollider == null)
+        {
+            return;
+        }
+
+        Bounds bounds = bodyCollider.bounds;
+        Vector2 origin = bounds.center;
+        Vector2 boxSize = new Vector2(0.05f, bounds.size.y * 0.6f);
+        float distance = bounds.extents.x + wallCheckDistance;
+
+        RaycastHit2D leftHit = Physics2D.BoxCast(origin, boxSize, 0f, Vector2.left, distance, groundLayer);
+        RaycastHit2D rightHit = Physics2D.BoxCast(origin, boxSize, 0f, Vector2.right, distance, groundLayer);
+
+        if (IsValidWallHit(leftHit))
+        {
+            isTouchingLeftWall = true;
+        }
+
+        if (IsValidWallHit(rightHit))
+        {
+            isTouchingRightWall = true;
+        }
+    }
+
+    private bool IsValidWallHit(RaycastHit2D hit)
+    {
+        if (hit.collider == null || hit.collider.gameObject == gameObject || hit.collider == bodyCollider)
+        {
+            return false;
+        }
+
+        // Wall normals are mostly horizontal.
+        return Mathf.Abs(hit.normal.x) > 0.5f;
     }
     #endregion
 
     #region ROLLING LOGIC
     private void Roll()
     {
+        if (isRolling || isDead)
+        {
+            return;
+        }
+
+        isRolling = true;
         canReceiveInput = false;
-        StopMovement();
-        rb2D.velocity = new Vector2(rollForce * GetPlayerDirection(), rb2D.velocity.y);
+        inputUnlockTime = Time.time + 0.6f;
+
+        float direction = GetPlayerDirection();
+        if (isRunningLeft)
+        {
+            direction = -1f;
+        }
+        else if (isRunningRight)
+        {
+            direction = 1f;
+        }
+
+        // Keep facing/move intent for a possible jump cancel mid-roll.
+        isRunningLeft = direction < 0f;
+        isRunningRight = direction > 0f;
+
+        rb2D.velocity = new Vector2(rollForce * direction, rb2D.velocity.y);
         animator.Play(rollAnim);
+    }
+
+    private void CancelRollForJump()
+    {
+        if (!isRolling)
+        {
+            return;
+        }
+
+        isRolling = false;
+        canReceiveInput = true;
+        inputUnlockTime = float.PositiveInfinity;
+        // Jump animation immediately overrides roll clip.
     }
     #endregion
 
@@ -291,91 +489,71 @@ public class SoulslikeKnight : MonoBehaviour
     private void GetHit()
     {
         canReceiveInput = false;
+        inputUnlockTime = Time.time + 0.5f;
         StopMovement();
         animator.Play(hurtAnim);
     }
     #endregion
 
-    #region HOLDBLOCK LOGIC
-    private void HoldBlock()
-    {
-        isHoldingBlock = true;
-        canReceiveInput = false;
-        StopMovement();
-        animator.Play(blockAnim);
-    }
-    private void EndBlocking()
-    {
-        ReEnableInput();
-        isHoldingBlock = false;
-    }
-    #endregion
-
     #region DEATH LOGIC
+    public void Kill()
+    {
+        if (isDead)
+        {
+            return;
+        }
+
+        Die();
+    }
+
     private void Die()
     {
         isDead = true;
+        isRolling = false;
         canReceiveInput = false;
+        inputUnlockTime = float.PositiveInfinity;
+        isJumping = false;
+        CancelInvoke(nameof(EndJump));
         StopMovement();
+        rb2D.velocity = Vector2.zero;
         animator.Play(deathAnim);
+        StartCoroutine(RespawnAfterDelay());
     }
+
+    private IEnumerator RespawnAfterDelay()
+    {
+        yield return new WaitForSeconds(respawnDelay);
+        RespawnAtCheckpoint();
+    }
+
+    private void RespawnAtCheckpoint()
+    {
+        EnsureCheckpointManager();
+
+        Vector3 spawnPos = transform.position;
+        if (CheckpointManager.Instance != null)
+        {
+            spawnPos = CheckpointManager.Instance.GetRespawnPosition();
+        }
+
+        transform.position = spawnPos;
+        rb2D.velocity = Vector2.zero;
+        isJumping = false;
+        isRolling = false;
+        isTouchingLeftWall = false;
+        isTouchingRightWall = false;
+        wallJumpSideUsed = 0;
+        preservedAirVelocityY = 0f;
+        CancelInvoke(nameof(EndJump));
+
+        ResetDeath();
+        animator.Play(idleAnim);
+    }
+
     private void ResetDeath()
     {
         isDead = false;
         ReEnableInput();
-    }
-    #endregion
-
-    #region ATTACK LOGIC
-    private void Attack()
-    {
-        if (!canContinueAttackCombo)
-        {
-            canReceiveInput = false;
-            StopMovement();
-            currentAttackAnim = 0;
-            DisableCanContinueAttackCombo();
-            animator.Play(attack1Anim);
-            currentAttackAnim++;
-        }
-        else
-        {
-            if (currentAttackAnim == 0)
-            {
-                DisableCanContinueAttackCombo();
-                animator.Play(attack1Anim);
-                currentAttackAnim++;
-            }
-            else if (currentAttackAnim == 1)
-            {
-                DisableCanContinueAttackCombo();
-                animator.Play(attack2Anim);
-                currentAttackAnim++;
-            }
-            else if (currentAttackAnim == 2)
-            {
-                DisableCanContinueAttackCombo();
-                animator.Play(attack3Anim);
-                currentAttackAnim = 0;
-            }
-        }
-    }
-    private void EnableCanContinueAttackCombo()
-    {
-        canContinueAttackCombo = true;
-    }
-    private void DisableCanContinueAttackCombo()
-    {
-        canContinueAttackCombo = false;
-    }
-    #endregion
-
-    #region HEAL LOGIC
-    private void Heal()
-    {
-        canReceiveInput = false;
-        StopMovement();
-        animator.Play(healAnim);
     }
     #endregion
 
@@ -389,12 +567,12 @@ public class SoulslikeKnight : MonoBehaviour
         Vector3 scale = transform.localScale;
         float absX = Mathf.Abs(scale.x);
 
-        if (rb2D.velocity.x < 0)
+        if (isRunningLeft)
         {
             scale.x = -absX;
             transform.localScale = scale;
         }
-        else if (rb2D.velocity.x > 0)
+        else if (isRunningRight)
         {
             scale.x = absX;
             transform.localScale = scale;
