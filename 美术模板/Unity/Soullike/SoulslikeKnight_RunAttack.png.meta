@@ -94,7 +94,7 @@ TextureImporter:
       physicsShape: []
       tessellationDetail: 0
       bones: []
-      spriteID: f1bde3be49364582a142f870b7442c53
+      spriteID: 76f9122f97334ab0992b9951e33f3192
       internalID: 910001001
       vertices: []
       indices: 
@@ -115,7 +115,7 @@ TextureImporter:
       physicsShape: []
       tessellationDetail: 0
       bones: []
-      spriteID: 64047404f69d43888dcab2ac1852f1c6
+      spriteID: 6b5e1321e70642188f815d262b347081
       internalID: 910001002
       vertices: []
       indices: 
@@ -136,7 +136,7 @@ TextureImporter:
       physicsShape: []
       tessellationDetail: 0
       bones: []
-      spriteID: 8a6a6253a1534759907a081e3b5de234
+      spriteID: f240f71fea6b464189793361b081371e
       internalID: 910001003
       vertices: []
       indices: 
@@ -157,7 +157,7 @@ TextureImporter:
       physicsShape: []
       tessellationDetail: 0
       bones: []
-      spriteID: 84945c28bafe4648b98849820513890d
+      spriteID: 20f40794cdef4b448c2e617c0fa7bed7
       internalID: 910001004
       vertices: []
       indices: 
@@ -178,8 +178,71 @@ TextureImporter:
       physicsShape: []
       tessellationDetail: 0
       bones: []
-      spriteID: e4dba528089c4c4283e6b6b428838409
+      spriteID: bf7e0b27bbda43c797b80b964e940cc0
       internalID: 910001005
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: SoulslikeKnight_RunAttack_5
+      rect:
+        serializedVersion: 2
+        x: 1375
+        y: 0
+        width: 275
+        height: 78
+      alignment: 0
+      pivot: {x: 0.5, y: 0}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: e9aef525526a498b897502806a021ef7
+      internalID: 910001006
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: SoulslikeKnight_RunAttack_6
+      rect:
+        serializedVersion: 2
+        x: 1650
+        y: 0
+        width: 275
+        height: 78
+      alignment: 0
+      pivot: {x: 0.5, y: 0}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: 8ad547bd59af4b9f963eee2fd3b94ce6
+      internalID: 910001007
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: SoulslikeKnight_RunAttack_7
+      rect:
+        serializedVersion: 2
+        x: 1925
+        y: 0
+        width: 275
+        height: 78
+      alignment: 0
+      pivot: {x: 0.5, y: 0}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: b9d50918260843159312babe48264d77
+      internalID: 910001008
       vertices: []
       indices: 
       edges: []
@@ -200,6 +263,9 @@ TextureImporter:
       SoulslikeKnight_RunAttack_2: 910001003
       SoulslikeKnight_RunAttack_3: 910001004
       SoulslikeKnight_RunAttack_4: 910001005
+      SoulslikeKnight_RunAttack_5: 910001006
+      SoulslikeKnight_RunAttack_6: 910001007
+      SoulslikeKnight_RunAttack_7: 910001008
   spritePackingTag: 
   pSDRemoveMatte: 0
   pSDShowRemoveMatteOption: 0
